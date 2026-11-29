@@ -1,0 +1,14 @@
+{
+  "segments": [
+    {"id": "A", "name": "门厅石刻"},
+    {"id": "B", "name": "陶片展柜"},
+    {"id": "C", "name": "窑口复原"},
+    {"id": "D", "name": "口述档案"}
+  ],
+  "recordings": [
+    {"id": "AB", "duration_ms": 1, "segments": ["A", "B"]},
+    {"id": "CD", "duration_ms": 2, "segments": ["C", "D"]},
+    {"id": "AC", "duration_ms": 3, "segments": ["A", "C"]},
+    {"id": "BD", "duration_ms": 4, "segments": ["B", "D"]}
+  ]
+}
