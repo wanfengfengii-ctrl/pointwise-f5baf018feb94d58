@@ -31,9 +31,12 @@ python3 -B guide.py api --db service.sqlite3 --terminal-url http://127.0.0.1:876
 | `POST /editions` | `{"draft_id":"opening"}` | 201，`edition_id`、`draft_id` 及完整冻结清单 |
 | `POST /rounds` | `{"edition_id":"<edition_id>"}` | 201，`round_id`、`edition_id`、按目录顺序的 `required_segments`、`status: open` |
 | `POST /rounds/{round_id}/listen` | `{"request_id":"r1","target":"A"}` | 200，原实播或此次确定结果。202，本轮有待查投递 |
+| `POST /rounds/{round_id}/auditions` | `{"request_id":"try-1","recording_id":"AC"}` | 201，首次试听实播；同参复领返回 200 |
 | `GET /rounds/{round_id}/requests/{request_id}` | 无 | 200，`played` 或 `not_played`。202，`pending` |
 | `POST /rounds/{round_id}/close` | `{"request_id":"closing"}` | 201，首次结轮。200，同号复领。202，本轮有待查投递 |
 | `GET /rounds/{round_id}/closeouts/{request_id}` | 无 | 200，已固定的原结轮结果 |
+
+播放终端另提供试听采用接口：`POST /auditions` 落账试听实播，`POST /auditions/{audition_id}/decision` 办 `use`/`skip`，`GET /auditions/{audition_id}/decisions/{request_id}` 按号取回裁决，`GET /auditions/{round_id}` 读取该轮试听状态。详见 `AUDITION.md`。
 
 非法草稿返回 422 `invalid_draft` 并保留先前草稿。无法用互不重叠的整条录音恰好覆盖全版时返回 422 `no_complete_cover`，无新增发行。冻结清单包括名字、身份、整数毫秒及每条录音的声序。未知草稿、发行、轮次、点听请求或首执返回 404。请求字段缺失或类型错误返回 400。
 
@@ -50,6 +53,15 @@ python3 -B guide.py api --db service.sqlite3 --terminal-url http://127.0.0.1:876
 - `POST /deliveries` 交付服务预留的 `delivery_id`、`round_id`、`edition_id`、`request_id`、`target` 和 `recording_id`。
 - `GET /deliveries/{delivery_id}` 读取终局。404 `unknown_delivery` 只表示尚无确定终局，服务查单继续返回待查。
 - `POST /deliveries/finalize` 接收 `{"delivery_id":"<待查投递号>"}`。值班人员明确结清该投递时调用。若已实播就返回原实播，否则原子封存为 `not_played`。之后的旧投递只会得回未播终局。访客再用原请求号查单，然后可按原参续办。
-- `GET /history/{round_id}` 返回 `playbacks`，按实播序号排序。
+- `GET /history/{round_id}` 返回 `playbacks`，按实播序号排序。试听实播带 `kind: audition`，普通实播不带该字段。
+
+试听接口同在终端：
+
+- `POST /auditions` 接收 `delivery_id`、`audition_id`、`round_id`、`edition_id`、`request_id`、`recording_id`，实播并落账试听。一轮至多一条试听。
+- `POST /auditions/{audition_id}/decision` 接收 `{"request_id":"decide-1","action":"use"|"skip"}`。采用以终端已落账的普通实播核对：不相交且余项可恰好补齐才可采用，否则 409 `adoption_ineligible`。同号同参复领，改参 409 `decision_conflict`。
+- `GET /auditions/{audition_id}/decisions/{request_id}` 按号读回裁决。未知试听 404 `unknown_audition`。
+- `GET /auditions/{round_id}` 返回该轮试听状态，供访客 API 选择与结轮读取采用结果。
+
+采用生效后，不相容的在途普通投递在终端落账时被封存为 `not_played`，不会首次出声。
 
 用相同两个数据库文件重开服务与终端即可保留各自提交。提交后失答先查原号，提交前未决须等终端明确结清。原回归的环回转发夹具实际转发或扣留请求，并在终端已提交时主动断开回复连接。它用于确定性检验两种窗口、重开复领及迟到旧投递。

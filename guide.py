@@ -41,7 +41,7 @@ def main():
     seed = commands.add_parser('seed', help='insert the sample draft if absent and print the stored draft')
     seed.add_argument('--db', type=Path, required=True)
     seed.add_argument('--draft-id', default='opening')
-    seed.add_argument('--sample', choices=('gallery', 'entrance'), default='gallery')
+    seed.add_argument('--sample', choices=('gallery', 'entrance', 'audition'), default='gallery')
     api = commands.add_parser('api', help='run the visitor and release API')
     api.add_argument('--db', type=Path, required=True)
     api.add_argument('--terminal-url', default='http://127.0.0.1:8766')

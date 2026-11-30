@@ -10,6 +10,7 @@ from edition.lookup import EditionNotFound
 from edition.publish import DraftNotFound, NoCompleteCover, publish_edition
 from edition.snapshots import EditionStore
 from player.delivery import TerminalGateway
+from session.audition import AuditionStore, start_audition
 from session.dispatch import listen
 from session.opening import open_round
 from session.requests import RequestStore
@@ -72,6 +73,11 @@ class ListeningServiceHandler(JsonHandler):
         if parts and parts[0] == 'rounds' and len(parts) in (3, 4):
             round_id = self._identity(parts[1], 'round_id')
             action = parts[2]
+            if method == 'POST' and len(parts) == 3 and action == 'auditions':
+                body = self.read_json()
+                request_id = self._identity(body.get('request_id'), 'request_id')
+                recording_id = self._identity(body.get('recording_id'), 'recording_id')
+                return start_audition(db_path, terminal, round_id, request_id, recording_id)
             if method == 'POST' and len(parts) == 3 and action in ('listen', 'close'):
                 body = self.read_json()
                 request_id = self._identity(body.get('request_id'), 'request_id')
@@ -89,7 +95,7 @@ class ListeningServiceHandler(JsonHandler):
 
 def serve(db_path, terminal_url, host='127.0.0.1', port=0):
     with database(db_path, write=True) as connection:
-        for store in (DraftStore, EditionStore, RoundStore, RequestStore, ReceiptStore):
+        for store in (DraftStore, EditionStore, RoundStore, RequestStore, ReceiptStore, AuditionStore):
             store(connection).initialize()
     server = ThreadingHTTPServer((host, port), ListeningServiceHandler)
     server.db_path = db_path

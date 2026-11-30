@@ -4,8 +4,20 @@ from closeout.receipts import CloseoutReceipt, ReceiptStore
 from closeout.reconcile import IncompletePlayback, reconcile_history
 from common import Problem, database
 from player.delivery import TerminalUnavailable
+from player.history import PlaybackRecord
 from session.requests import RequestStore
 from session.rounds import RoundStore
+
+
+def _adopted_records(terminal, listening_round):
+    state = terminal.audition_state(listening_round.round_id)
+    if state is None or not state.get('adopted'):
+        return ()
+    return (PlaybackRecord(
+        state['sequence'], state['delivery_id'], state['round_id'], state['edition_id'],
+        state['request_id'], state.get('target') or 'audition', state['recording_id'], tuple(state['segments']),
+        kind='audition', decision_request_id=state['decision_request_id'], audition_id=state['audition_id'],
+    ),)
 
 
 def close_round(db_path, terminal, round_id, request_id):
@@ -25,7 +37,8 @@ def close_round(db_path, terminal, round_id, request_id):
             return 202, pending.response()
         try:
             actual = terminal.list_history(round_id)
-            ordered = reconcile_history(listening_round, requests.confirmed(round_id), actual)
+            adopted = _adopted_records(terminal, listening_round)
+            ordered = reconcile_history(listening_round, requests.confirmed(round_id), actual, adopted)
         except TerminalUnavailable as error:
             raise Problem(503, 'terminal_unavailable') from error
         except IncompletePlayback as error:

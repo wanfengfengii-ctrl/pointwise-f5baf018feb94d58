@@ -14,6 +14,9 @@ class PlaybackRecord:
     target: str
     recording_id: str
     segments: tuple[str, ...]
+    kind: str = 'listen'
+    decision_request_id: str | None = None
+    audition_id: str | None = None
 
     @classmethod
     def from_dict(cls, value):
@@ -27,10 +30,18 @@ class PlaybackRecord:
             raise ValueError('playback segments must be a nonempty array')
         fields = ('delivery_id', 'round_id', 'edition_id', 'request_id', 'target', 'recording_id')
         identity = {field: text(value.get(field), field) for field in fields}
-        return cls(sequence, **identity, segments=tuple(text(item, 'segment') for item in segments))
+        kind = value.get('kind', 'listen')
+        if kind not in ('listen', 'audition'):
+            raise ValueError('playback kind must be listen or audition')
+        decision = value.get('decision_request_id')
+        decision = None if decision is None else text(decision, 'decision_request_id')
+        audition = value.get('audition_id')
+        audition = None if audition is None else text(audition, 'audition_id')
+        return cls(sequence, **identity, segments=tuple(text(item, 'segment') for item in segments),
+                   kind=kind, decision_request_id=decision, audition_id=audition)
 
     def to_dict(self):
-        return {
+        result = {
             'sequence': self.sequence,
             'delivery_id': self.delivery_id,
             'round_id': self.round_id,
@@ -40,6 +51,13 @@ class PlaybackRecord:
             'recording_id': self.recording_id,
             'segments': list(self.segments),
         }
+        if self.kind != 'listen':
+            result['kind'] = self.kind
+        if self.audition_id is not None:
+            result['audition_id'] = self.audition_id
+        if self.decision_request_id is not None:
+            result['decision_request_id'] = self.decision_request_id
+        return result
 
     def matches(self, delivery):
         return (
@@ -66,22 +84,28 @@ class HistoryStore:
                 request_id TEXT NOT NULL,
                 target TEXT NOT NULL,
                 recording_id TEXT NOT NULL,
-                segments TEXT NOT NULL
+                segments TEXT NOT NULL,
+                kind TEXT NOT NULL DEFAULT 'listen'
             )
         ''')
+        columns = {row['name'] for row in self.connection.execute('PRAGMA table_info(playback)')}
+        if 'kind' not in columns:
+            # Upgrade databases written before audition support; old rows stay ordinary.
+            self.connection.execute("ALTER TABLE playback ADD COLUMN kind TEXT NOT NULL DEFAULT 'listen'")
         self.connection.execute('CREATE INDEX IF NOT EXISTS playback_round ON playback (round_id, sequence)')
 
-    def append(self, delivery, recording):
+    def append(self, delivery, recording, kind='listen'):
         cursor = self.connection.execute('''
-            INSERT INTO playback (delivery_id, round_id, edition_id, request_id, target, recording_id, segments)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO playback
+                (delivery_id, round_id, edition_id, request_id, target, recording_id, segments, kind)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ''', (
             delivery.delivery_id, delivery.round_id, delivery.edition_id, delivery.request_id,
-            delivery.target, recording.id, encode(recording.segments),
+            delivery.target, recording.id, encode(recording.segments), kind,
         ))
         return PlaybackRecord(
             cursor.lastrowid, delivery.delivery_id, delivery.round_id, delivery.edition_id,
-            delivery.request_id, delivery.target, recording.id, recording.segments,
+            delivery.request_id, delivery.target, recording.id, recording.segments, kind,
         )
 
     @staticmethod

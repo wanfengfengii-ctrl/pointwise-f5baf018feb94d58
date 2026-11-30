@@ -23,15 +23,18 @@ class RelayHandler(JsonHandler):
     def relay(self, method):
         body = self.read_json() if method == 'POST' else None
         action = None
-        if method == 'POST' and self.path == '/deliveries':
+        if method == 'POST' and self.path.split('?', 1)[0] in ('/deliveries', '/auditions'):
             with self.server.lock:
-                self.server.last_delivery = body
+                if self.path.split('?', 1)[0] == '/deliveries':
+                    self.server.last_delivery = body
+                else:
+                    self.server.last_audition = body
                 action, self.server.action = self.server.action, None
         if action == 'hold':
             self.disconnect()
             return
         status, result = call_json(self.server.upstream, method, self.path, body)
-        if action == 'drop' and status == 200 and result.get('status') == 'played':
+        if action == 'drop' and status == 200:
             with self.server.lock:
                 self.server.lost_outcome = result
             self.disconnect()
@@ -49,6 +52,7 @@ def relay(upstream, action):
     server.action = action
     server.lock = Lock()
     server.last_delivery = None
+    server.last_audition = None
     server.lost_outcome = None
     return server
 
@@ -89,6 +93,18 @@ class HttpCase(unittest.TestCase):
         gateway_url = self.servers.enter_context(running(self.relay))
         self.api = self.servers.enter_context(running(serve(self.service_db, gateway_url)))
 
+    def only_terminal(self, action=None):
+        """Reopen with the terminal up but the visitor API stopped."""
+        self.servers.close()
+        self.terminal_url = self.servers.enter_context(running(serve_terminal(self.terminal_db, self.service_db)))
+        self.terminal = TerminalGateway(self.terminal_url)
+        self.relay = relay(self.terminal_url, action)
+        self.gateway_url = self.servers.enter_context(running(self.relay))
+        self.api = None
+
+    def restore_api(self, action=None):
+        self.reopen(action)
+
     def call(self, method, path, status, body=None):
         actual_status, result = call_json(self.api, method, path, body)
         self.assertEqual(status, actual_status, (method, path, result))
@@ -110,6 +126,23 @@ class HttpCase(unittest.TestCase):
     def listen(self, round_id, request_id, target, status=200):
         return self.call('POST', f'/rounds/{round_id}/listen', status, {'request_id': request_id, 'target': target})
 
+    def audition(self, round_id, request_id, recording_id, status=201):
+        return self.call('POST', f'/rounds/{round_id}/auditions', status,
+                         {'request_id': request_id, 'recording_id': recording_id})
+
+    def decide(self, audition_id, request_id, action, status=200):
+        actual_status, result = call_json(self.terminal_url, 'POST',
+                                          f'/auditions/{audition_id}/decision',
+                                          {'request_id': request_id, 'action': action})
+        self.assertEqual(status, actual_status, (audition_id, request_id, action, result))
+        return result
+
+    def audition_decision(self, audition_id, request_id, status=200):
+        actual_status, result = call_json(self.terminal_url, 'GET',
+                                          f'/auditions/{audition_id}/decisions/{request_id}')
+        self.assertEqual(status, actual_status, (audition_id, request_id, result))
+        return result
+
     def lookup(self, round_id, request_id, status=200):
         return self.call('GET', f'/rounds/{round_id}/requests/{quote(request_id, safe="")}', status)
 
@@ -122,6 +155,14 @@ class HttpCase(unittest.TestCase):
     def last_delivery(self):
         with self.relay.lock:
             return self.relay.last_delivery.copy()
+
+    def last_audition(self):
+        with self.relay.lock:
+            return self.relay.last_audition.copy()
+
+    def arm(self, action):
+        with self.relay.lock:
+            self.relay.action = action
 
     def lost_outcome(self):
         with self.relay.lock:

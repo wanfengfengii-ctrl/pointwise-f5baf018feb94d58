@@ -54,6 +54,46 @@ def main():
             'oracle': 'AB leaves C and D with no disjoint recording. AC leaves exactly BD. The receipt lists both in play order.',
         }))
 
+        audition_manifest = sample('audition')
+        expect(api, 'PUT', '/drafts/audition', 200, audition_manifest)
+        audition_edition = expect(api, 'POST', '/editions', 201, {'draft_id': 'audition'})
+        audition_opened = expect(api, 'POST', '/rounds', 201, {'edition_id': audition_edition['edition_id']})
+        audition_path = '/rounds/' + audition_opened['round_id']
+        audition = expect(api, 'POST', audition_path + '/auditions', 201,
+                          {'request_id': 'try-1', 'recording_id': 'AC'})
+        adopted = expect(terminal, 'POST', '/auditions/' + audition['audition_id'] + '/decision', 200,
+                         {'request_id': 'decide-1', 'action': 'use'})
+        replayed = expect(terminal, 'GET',
+                          '/auditions/' + audition['audition_id'] + '/decisions/decide-1', 200)
+        if adopted != replayed or adopted['action'] != 'use':
+            raise AssertionError('adoption decision failed round trip')
+        ordinary = expect(api, 'POST', audition_path + '/listen', 200, {'request_id': 'listen-b', 'target': 'B'})
+        audition_closed = expect(api, 'POST', audition_path + '/close', 201, {'request_id': 'closing'})
+        audition_rows = [
+            [row['recording_id'], row['segments'], row['sequence'], row.get('decision_request_id')]
+            for row in audition_closed['playbacks']
+        ]
+        expected_audition = [
+            ['AC', ['A', 'C'], audition['sequence'], 'decide-1'],
+            ['BD', ['B', 'D'], ordinary['playback']['sequence'], None],
+        ]
+        if audition_rows != expected_audition:
+            raise AssertionError(audition_rows)
+        if ordinary['playback']['recording_id'] != 'BD':
+            raise AssertionError('ordinary listen did not pick the compatible recording')
+        print('已核对试听采用、按号读回裁决与含采用试听的结轮。')
+        print('POINTWISE_SCENARIO ' + encode({
+            'case_id': 'v7.adopted_audition',
+            'input': {'required': audition_opened['required_segments'],
+                      'recordings': audition_manifest['recordings'], 'audition': 'AC', 'decision': 'use'},
+            'expected': expected_audition,
+            'actual': audition_rows,
+            'downstream_expected': ['AC', 'BD'],
+            'downstream_actual': [row['recording_id'] for row in audition_closed['playbacks']],
+            'code_paths': ['player/auditions.py', 'session/audition.py', 'closeout/issue.py', 'closeout/reconcile.py'],
+            'oracle': 'The audition AC sounds immediately without progress, is adopted at the terminal, and BD completes the remainder. The receipt keeps AC first by sound order and marks decision_request_id.',
+        }))
+
 
 if __name__ == '__main__':
     main()

@@ -2,6 +2,7 @@ from common import Problem, database
 from edition.lookup import load_edition
 from player.delivery import TerminalUnavailable
 from session.admission import choose_recording
+from session.audition import adopted_segments
 from session.requests import RequestStore
 from session.resolve import apply_outcome
 from session.rounds import RoundStore
@@ -24,7 +25,9 @@ def listen(db_path, terminal, round_id, request_id, target):
 
         snapshot = load_edition(connection, listening_round.edition_id)
         heard = {segment for record in requests.confirmed(round_id) for segment in record.segments}
-        remaining = set(listening_round.required_segments) - heard
+        adopted = adopted_segments(terminal, round_id)
+        # Adopted segments are already heard; the audition contributes nothing to progress.
+        remaining = set(listening_round.required_segments) - heard - adopted
         recording = choose_recording(snapshot, target, remaining)
         if recording is None:
             raise Problem(409, 'no_legal_recording')

@@ -87,6 +87,12 @@ class RequestStore:
         ''', (round_id,)).fetchone()
         return self._decode(row)
 
+    def has_any(self, round_id):
+        row = self.connection.execute(
+            'SELECT 1 FROM requests WHERE round_id = ? LIMIT 1', (round_id,)
+        ).fetchone()
+        return row is not None
+
     def confirmed(self, round_id):
         rows = self.connection.execute('''
             SELECT playback FROM requests WHERE round_id = ? AND status = 'played'
